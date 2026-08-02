@@ -134,7 +134,7 @@ adb logcat -d | grep IR-Forward
 
 ## 开发方式
 
-本项目开发过程使用了 **AI 编程工具（Claude/pi 等）辅助完成**：
+本项目开发过程使用了 **AI 编程工具（pi(deepseek-v4-flash）辅助完成**：
 - 日志分析与驱动逆向（consumerir.lito.so 反汇编、ioctl 提取）
 - C / Java 代码编写与调试
 - 文档生成
