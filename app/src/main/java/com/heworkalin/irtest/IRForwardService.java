@@ -1,0 +1,146 @@
+package com.heworkalin.irtest;
+
+import android.app.Service;
+import android.content.Intent;
+import android.os.IBinder;
+import android.util.Log;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * 后台常驻服务：监听本地 socket，接收 system_server 侧 Xposed hook
+ * 转发来的红外命令（"freq p1 p2 ..."），由本 App（正常进程）请求 su
+ * 执行 ir_emit 发射。App 请求 su 是标准行为，magisk 会弹授权窗口。
+ */
+public class IRForwardService extends Service {
+
+    private static final String TAG = "IR-Forward";
+    /** 抽象 socket 名（system_server hook 端连接此名字） */
+    public static final String SOCKET_NAME = "ir_forward";
+    private static final String IR_EMIT = "/data/local/tmp/ir_emit";
+
+    private android.net.LocalServerSocket mServer;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        // 前台服务：保证后台常驻，等待 system_server 转发命令
+        try {
+            android.app.NotificationChannel ch = new android.app.NotificationChannel(
+                    "ir_fwd", "红外转发", android.app.NotificationManager.IMPORTANCE_LOW);
+            android.app.NotificationManager nm = getSystemService(android.app.NotificationManager.class);
+            nm.createNotificationChannel(ch);
+            android.app.Notification n = new android.app.Notification.Builder(this, "ir_fwd")
+                    .setContentTitle("红外转发服务运行中")
+                    .setSmallIcon(android.R.drawable.ic_menu_compass)
+                    .build();
+            startForeground(1, n);
+        } catch (Throwable t) {
+            Log.w(TAG, "startForeground: " + t);
+        }
+        startServer();
+    }
+
+    private void startServer() {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    mServer = new android.net.LocalServerSocket(SOCKET_NAME);
+                    Log.i(TAG, "listening on " + SOCKET_NAME);
+                    while (!Thread.currentThread().isInterrupted()) {
+                        android.net.LocalSocket client = mServer.accept();
+                        handleClient(client);
+                    }
+                } catch (Throwable t) {
+                    Log.e(TAG, "server error: " + t);
+                }
+            }
+        }).start();
+    }
+
+    private void handleClient(final android.net.LocalSocket client) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    BufferedReader br = new BufferedReader(
+                            new InputStreamReader(client.getInputStream()));
+                    String line = br.readLine();
+                    if (line != null && line.length() > 0) {
+                        Log.i(TAG, "cmd: " + line);
+                        emit(line);
+                    }
+                } catch (Throwable t) {
+                    Log.e(TAG, "client error: " + t);
+                } finally {
+                    try { client.close(); } catch (Throwable ignored) {}
+                }
+            }
+        }).start();
+    }
+
+    /** 执行红外发射：确保驱动存在 -> su 执行 ir_emit */
+    private void emit(String line) {
+        try {
+            ensureIrEmit();
+            Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", IR_EMIT + " " + line});
+            // 关闭 stdin，避免 su 等待
+            OutputStream os = p.getOutputStream();
+            os.write('\n');
+            os.flush();
+            os.close();
+            if (p.waitFor(5000, TimeUnit.MILLISECONDS)) {
+                Log.i(TAG, "emit exit=" + p.exitValue());
+            } else {
+                p.destroy();
+                Log.w(TAG, "emit timeout");
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "emit error: " + t);
+        }
+    }
+
+    /** 从 APK assets 释放 ir_emit 到 /data/local/tmp（通过 su cat 写入） */
+    private void ensureIrEmit() {
+        File f = new File(IR_EMIT);
+        if (f.exists() && f.length() > 1000) return;
+        try {
+            InputStream is = getAssets().open("ir_emit");
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
+            is.close();
+            byte[] data = bos.toByteArray();
+
+            Process p = Runtime.getRuntime().exec(new String[]{"su", "-c",
+                    "cat > " + IR_EMIT + " && chmod 755 " + IR_EMIT});
+            OutputStream os = p.getOutputStream();
+            os.write(data);
+            os.flush();
+            os.close();
+            if (p.waitFor(5000, TimeUnit.MILLISECONDS)) {
+                Log.i(TAG, "ir_emit released (" + data.length + "B) exit=" + p.exitValue());
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "release error: " + t);
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        try { if (mServer != null) mServer.close(); } catch (Throwable ignored) {}
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+}

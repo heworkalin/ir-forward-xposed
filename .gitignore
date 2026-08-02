@@ -1,0 +1,15 @@
+# Gradle
+.gradle/
+build/
+app/build/
+local.properties
+
+# IDE
+.idea/
+*.iml
+
+# 编译产物（由 build_ir_emit.sh 生成）
+src.c/ir_emit
+
+# 系统文件
+.DS_Store
