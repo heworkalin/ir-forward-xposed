@@ -3,8 +3,10 @@ package com.heworkalin.irtest;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -124,6 +126,15 @@ public class MainActivity extends Activity {
         btnTest.setText("③ 测试发射（NEC 电源码）");
         btnTest.setOnClickListener(v -> testEmit());
         root.addView(btnTest);
+
+        // 通知/自启动设置引导
+        Button btnPerm = new Button(this);
+        btnPerm.setText("④ 通知栏 & 开机自启动设置");
+        btnPerm.setOnClickListener(v -> {
+            requestNotificationPermission();
+            openAppSettings();
+        });
+        root.addView(btnPerm);
 
         // 风险提示
         TextView risk = new TextView(this);
@@ -271,6 +282,56 @@ public class MainActivity extends Activity {
                 setStatus("发射结果（ret=0 即成功）：\n" + trim(output));
             }
         });
+    }
+
+    /** 请求通知权限（Android 13+ 运行时权限；旧版本自动授予） */
+    private void requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 100);
+            }
+        }
+    }
+
+    /** 更新服务/通知/自启动状态显示 */
+    private void updateServiceStatus() {
+        StringBuilder sb = new StringBuilder("服务状态：");
+        boolean notifOn = true;
+        if (Build.VERSION.SDK_INT >= 33) {
+            android.app.NotificationManager nm = getSystemService(android.app.NotificationManager.class);
+            notifOn = nm != null && nm.areNotificationsEnabled();
+        }
+        sb.append(notifOn ? "通知已开启" : "通知被禁用");
+        sb.append(" ｜ 开机自启动：已注册");
+        sb.append(" ｜ 服务：");
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            boolean running = false;
+            for (android.app.ActivityManager.RunningServiceInfo info : am.getRunningServices(100)) {
+                if (IRForwardService.class.getName().equals(info.service.getClassName())) {
+                    running = true;
+                    break;
+                }
+            }
+            sb.append(running ? "运行中（通知栏可见）" : "未运行（请在①授权Root后重启App）");
+        } catch (Throwable t) {
+            sb.append("未知");
+        }
+        mServiceStatus.setText(sb.toString());
+        mServiceStatus.setTextColor(notifOn ? Color.DKGRAY : Color.RED);
+    }
+
+    /** 打开应用详情设置，引导用户开启自启动/通知（部分 ROM 需要） */
+    private void openAppSettings() {
+        try {
+            Intent intent = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:" + getPackageName()));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Throwable t) {
+            toast("无法打开设置: " + t.getMessage());
+        }
     }
 
     private interface Callback {

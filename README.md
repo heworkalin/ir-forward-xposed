@@ -71,8 +71,9 @@
 │       ├── assets/xposed_init
 │       └── java/com/heworkalin/irtest/
 │           ├── HookInit.java     # 劫持 system_server ConsumerIrService
-│           ├── IRForwardService.java  # 后台服务：socket 接收 + su 发射
-│           ├── MainActivity.java # UI：授权 root / 自检 / 测试发射
+│           ├── IRForwardService.java  # 后台服务：socket 接收 + su 发射（前台通知常驻）
+│           ├── BootReceiver.java # 开机自启动接收器（BOOT_COMPLETED）
+│           ├── MainActivity.java # UI：授权 root / 自检 / 测试发射 / 权限引导
 │           └── GlobalApplication.java
 ├── src.c/
 │   ├── ir_emit.c                 # C 源码：dlopen 原厂 HAL 并调用 transmit（支持 -l 指定库路径）
@@ -110,8 +111,13 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 # 打开模块 App：① 授权 Root（magisk 弹窗允许，自动释放驱动）
 #             ② 驱动自检（应显示 transmit ret=0）
 #             ③ 测试发射（摄像头看红外闪光）
+# ④ 通知栏 & 开机自启动设置：请求通知权限 + 引导开启自启动
 # 打开遥控器 App 按电源键 → 电视亮 = 成功
 ```
+
+> **开机自启动**：模块已注册 `BOOT_COMPLETED` 广播接收器，开机自动拉起
+> 前台服务（通知栏常驻），无需手动打开 App 或依赖 Xposed 唤醒。
+> 个别国产 ROM 有自启动管理，需在系统设置中允许（App 内④按钮可引导）。
 
 ### 4. 安装 SELinux 规则 magisk 模块
 
