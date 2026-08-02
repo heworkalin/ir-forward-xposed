@@ -1,0 +1,6 @@
+id=ir_forward_selinux
+name=IR Forward SELinux
+author=heworkalin
+description=allow system_server connect ir_forward abstract socket
+version=1.0
+versionCode=1

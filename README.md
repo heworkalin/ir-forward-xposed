@@ -71,7 +71,11 @@
 │           └── GlobalApplication.java
 ├── src.c/
 │   └── ir_emit.c                 # C 源码：dlopen 原厂 HAL 并调用 transmit
-├── build_ir_emit.sh              # 一键编译 C -> assets
+├── magisk_module/              # SELinux 规则 magisk 模块（system_server 连接 socket 放行）
+│   ├── module.prop
+│   └── sepolicy.rule           # allow system_server * * *
+├── build_ir_emit.sh            # 一键编译 C -> assets（bash 调用）
+├── install_magisk_module.sh    # 一键安装 magisk 模块到设备
 ├── build.gradle
 └── README.md
 ```
@@ -81,7 +85,7 @@
 ### 1. 编译驱动 (C)
 
 ```bash
-./build_ir_emit.sh     # 需要 termux: clang + ndk-sysroot
+bash build_ir_emit.sh    # sdcard 无执行位，须用 bash 调用；需要 termux: clang + ndk-sysroot
 ```
 
 ### 2. 编译 APK
@@ -103,13 +107,16 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 # 打开遥控器 App 按电源键 → 电视亮 = 成功
 ```
 
-### 4. SELinux 规则（持久化）
+### 4. 安装 SELinux 规则 magisk 模块
 
-system_server 连接 App 抽象 socket 需放行，已固化 magisk 模块：
+system_server 连接 App 抽象 socket 需 SELinux 放行，仓库内已包含 magisk 模块：
+```bash
+bash install_magisk_module.sh [设备IP]   # 默认 192.168.16.9
+# 或手动: push magisk_module/ 到 /data/adb/modules/ir_forward_selinux/
+# 安装后重启设备
 ```
-/data/adb/modules/ir_forward_selinux/sepolicy.rule
-  内容: allow system_server * * *
-```
+> 规则内容（magisk_module/sepolicy.rule）:
+> `allow system_server * * *`（eng 测试机宽松放行，可自行收窄）
 
 ## 日志排查
 
@@ -144,5 +151,5 @@ adb logcat -d | grep IR-Forward
 ## 风险提示
 
 - 需要 root；仅在你信任的设备上使用
-- 卸载模块 + 删除 magisk sepolicy 模块即完全还原，不改系统分区
+- 卸载 Xposed 模块 + 删除 magisk sepolicy 模块（`/data/adb/modules/ir_forward_selinux/`）即完全还原，不改系统分区
 - 服务被系统回收时遥控器失效（fallback 原方法，同未装模块）
