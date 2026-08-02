@@ -40,6 +40,7 @@ public class MainActivity extends Activity {
     private String mHalLibPath;
 
     private TextView mStatus;
+    private TextView mServiceStatus;
     private Handler mHandler = new Handler(Looper.getMainLooper());
 
     @Override
@@ -89,6 +90,14 @@ public class MainActivity extends Activity {
         state.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         state.setPadding(0, dp(8), 0, dp(8));
         root.addView(state);
+
+        // 服务/通知/自启动状态
+        mServiceStatus = new TextView(this);
+        mServiceStatus.setText("服务状态：检查中…");
+        mServiceStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        mServiceStatus.setTextColor(Color.DKGRAY);
+        mServiceStatus.setPadding(0, dp(2), 0, dp(6));
+        root.addView(mServiceStatus);
 
         // 说明
         TextView desc = new TextView(this);
