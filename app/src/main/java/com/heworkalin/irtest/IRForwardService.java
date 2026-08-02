@@ -128,11 +128,9 @@ public class IRForwardService extends Service {
         final File so = new File(halLibPath());
         if (ir.exists() && ir.length() > 1000 && so.exists() && so.length() > 1000) return;
         try {
-            // 释放 ir_emit（自编译工具，内置 assets）
-            if (!ir.exists() || ir.length() <= 1000) {
-                writeAsset("ir_emit", ir);
-                Log.i(TAG, "ir_emit written");
-            }
+            // 释放 ir_emit：强制覆盖写入（自编译工具，版本可能更新）
+            writeAsset("ir_emit", ir);
+            Log.i(TAG, "ir_emit written");
             // 释放原厂 HAL 库：探测 + su 复制（不内置 APK，跟随 ROM）
             if (!so.exists() || so.length() <= 1000) {
                 String src = probeVendorHal();

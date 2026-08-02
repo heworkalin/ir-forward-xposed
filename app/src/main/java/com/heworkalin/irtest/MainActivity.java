@@ -179,14 +179,13 @@ public class MainActivity extends Activity {
             }
 
             try {
-                if (!binFile.exists()) {
-                    try (InputStream is = getAssets().open("ir_emit");
-                         FileOutputStream fos = new FileOutputStream(binFile)) {
-                        byte[] buf = new byte[8192];
-                        int len;
-                        while ((len = is.read(buf)) != -1) {
-                            fos.write(buf, 0, len);
-                        }
+                // ir_emit 强制覆盖写入（自编译工具，版本可能更新；8KB 开销可忽略）
+                try (InputStream is = getAssets().open("ir_emit");
+                     FileOutputStream fos = new FileOutputStream(binFile)) {
+                    byte[] buf = new byte[8192];
+                    int len;
+                    while ((len = is.read(buf)) != -1) {
+                        fos.write(buf, 0, len);
                     }
                 }
                 if (!libFile.exists()) {
