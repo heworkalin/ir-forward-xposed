@@ -120,23 +120,30 @@ public class IRForwardService extends Service {
     }
 
     /**
-     * 确保私有目录中的驱动与 HAL 库存在：Java 直接写入（不依赖 root 写文件），
-     * 仅 chmod 使用 su。与 MainActivity.releaseIrEmit 逻辑一致。
+     * 确保私有目录中的驱动与 HAL 库存在：ir_emit 由 Java 直接写入；
+     * 原厂 HAL 库运行时探测 vendor 路径并 su 复制到私有目录；仅 chmod 使用 su。
      */
     private void ensureIrEmit() {
         final File ir = new File(irEmitPath());
         final File so = new File(halLibPath());
         if (ir.exists() && ir.length() > 1000 && so.exists() && so.length() > 1000) return;
         try {
-            // 释放 ir_emit
+            // 释放 ir_emit（自编译工具，内置 assets）
             if (!ir.exists() || ir.length() <= 1000) {
                 writeAsset("ir_emit", ir);
                 Log.i(TAG, "ir_emit written");
             }
-            // 释放原厂 HAL 库
+            // 释放原厂 HAL 库：探测 + su 复制（不内置 APK，跟随 ROM）
             if (!so.exists() || so.length() <= 1000) {
-                writeAsset("consumerir.lito.so", so);
-                Log.i(TAG, "consumerir.lito.so written");
+                String src = probeVendorHal();
+                if (src == null) {
+                    Log.e(TAG, "原厂IR HAL库未找到");
+                    return;
+                }
+                Process cp = Runtime.getRuntime().exec(new String[]{"su", "-c",
+                        "cp \"" + src + "\" \"" + so.getAbsolutePath() + "\" && chmod 700 \"" + so.getAbsolutePath() + "\""});
+                cp.waitFor(5000, TimeUnit.MILLISECONDS);
+                Log.i(TAG, "hal copied from " + src + " exit=" + cp.exitValue());
             }
             // 仅 chmod 使用 su（root 设置 700，禁止第三方访问）
             Process p = Runtime.getRuntime().exec(new String[]{"su", "-c",
@@ -146,6 +153,25 @@ public class IRForwardService extends Service {
         } catch (Throwable t) {
             Log.e(TAG, "release error: " + t);
         }
+    }
+
+    /** 探测设备上的原厂 IR HAL 库路径（按候选路径，取第一个存在的） */
+    private String probeVendorHal() {
+        try {
+            String cmd = "for p in /vendor/lib64/hw/consumerir*.so /vendor/lib/hw/consumerir*.so "
+                    + "/system/lib64/hw/consumerir*.so /system/lib/hw/consumerir*.so "
+                    + "/odm/lib64/hw/consumerir*.so; do [ -f \"$p\" ] && echo \"$p\" && break; done";
+            Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
+            BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()));
+            String line;
+            while ((line = br.readLine()) != null) {
+                line = line.trim();
+                if (line.length() > 0 && line.endsWith(".so")) {
+                    return line;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return null;
     }
 
     private void writeAsset(String name, File target) throws Exception {

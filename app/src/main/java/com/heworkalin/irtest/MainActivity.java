@@ -162,9 +162,9 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * 释放逻辑：Java直接写入私有目录，移除cat管道
-     * 仅用su执行chmod 700，写入过程不依赖root
-     * 释放两个文件：ir_emit + consumerir.lito.so（原厂HAL库，/data路径可dlopen）
+     * 释放逻辑：ir_emit 由 Java 直接写入私有目录（自编译工具，内置 assets）；
+     * 原厂 HAL 库不内置 APK，改为运行时探测设备 vendor 路径并 su 复制到私有目录
+     * （跟随 ROM 版本，兼容多 SoC 库名）；仅 chmod 使用 su。
      */
     private void releaseIrEmit() {
         final String binPath = mIrEmitPath;
@@ -190,14 +190,17 @@ public class MainActivity extends Activity {
                     }
                 }
                 if (!libFile.exists()) {
-                    try (InputStream is = getAssets().open("consumerir.lito.so");
-                         FileOutputStream fos = new FileOutputStream(libFile)) {
-                        byte[] buf = new byte[8192];
-                        int len;
-                        while ((len = is.read(buf)) != -1) {
-                            fos.write(buf, 0, len);
-                        }
+                    String src = probeVendorHal();
+                    if (src == null) {
+                        throw new RuntimeException("未找到原厂IR HAL库（/vendor 等路径）");
                     }
+                    Process cp = Runtime.getRuntime().exec(new String[]{"su", "-c",
+                            "cp \"" + src + "\" \"" + libPath + "\" && chmod 700 \"" + libPath + "\""});
+                    if (cp.waitFor() != 0) {
+                        throw new RuntimeException("复制原厂HAL库失败 (" + src + ")");
+                    }
+                    final String found = src;
+                    mHandler.post(() -> setStatus("已从设备探测到原厂HAL库: " + found));
                 }
 
                 // 仅su设置权限700，禁止第三方访问
@@ -206,9 +209,9 @@ public class MainActivity extends Activity {
 
                 mHandler.post(() -> {
                     if (exitCode == 0) {
-                        setStatus("驱动与HAL库已写入私有目录 ✓，权限700已设置，可执行驱动自检");
+                        setStatus("驱动与HAL库已就绪 ✓，权限700已设置，可执行驱动自检");
                     } else {
-                        setStatus("文件写入成功，但权限设置失败");
+                        setStatus("文件就绪，但权限设置失败");
                     }
                 });
 
@@ -216,6 +219,25 @@ public class MainActivity extends Activity {
                 mHandler.post(() -> setStatus("驱动释放异常: " + t.getMessage()));
             }
         }).start();
+    }
+
+    /** 探测设备上的原厂 IR HAL 库路径（按候选路径，取第一个存在的） */
+    private String probeVendorHal() {
+        try {
+            String cmd = "for p in /vendor/lib64/hw/consumerir*.so /vendor/lib/hw/consumerir*.so "
+                    + "/system/lib64/hw/consumerir*.so /system/lib/hw/consumerir*.so "
+                    + "/odm/lib64/hw/consumerir*.so; do [ -f \"$p\" ] && echo \"$p\" && break; done";
+            Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
+            BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()));
+            String line;
+            while ((line = br.readLine()) != null) {
+                line = line.trim();
+                if (line.length() > 0 && line.endsWith(".so")) {
+                    return line;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return null;
     }
 
     /** 检查 ir_emit 存在性 + 原厂 HAL 可加载性（原有逻辑不变） */

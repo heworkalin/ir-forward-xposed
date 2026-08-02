@@ -56,8 +56,10 @@
 - 小米万能遥控等 App 的私有加密码在 native 层已解密，劫持到的是**明文脉冲数组**
 - 转发失败时放行原方法（行为 = 未装模块），安全兜底
 - **linker namespace 坑**：从 App 私有目录启动的进程不允许 dlopen `/vendor/lib64`，
-  因此原厂 HAL 库 `consumerir.lito.so` 也随 App 释放到私有目录（`/data` 路径在
-  linker permitted 列表内），ir_emit 用 `-l <私有目录>/consumerir.lito.so` 指定
+  因此原厂 HAL 库 `consumerir.lito.so` **不内置 APK**，运行时探测设备 vendor 路径
+  （`/vendor/lib64/hw/consumerir*.so` 等）并 su 复制到私有目录（`/data` 路径在
+  linker permitted 列表内），ir_emit 用 `-l <私有目录>/consumerir.lito.so` 指定；
+  这样跟随 ROM 版本且兼容不同 SoC 库名
 
 ## 文件结构
 
@@ -74,7 +76,6 @@
 │           └── GlobalApplication.java
 ├── src.c/
 │   ├── ir_emit.c                 # C 源码：dlopen 原厂 HAL 并调用 transmit（支持 -l 指定库路径）
-│   ├── consumerir.lito.so        # 原厂 HAL 库后备副本（build 脚本自动用）
 │   └── ir_emit                   # 编译产物（.gitignore 排除）
 ├── magisk_module/              # SELinux 规则 magisk 模块（system_server 连接 socket 放行）
 │   ├── module.prop
