@@ -1,7 +1,28 @@
 # 红外转发 Xposed 模块 (IR Forward)
 
-针对 **LineageOS 移植 ROM（Redmi K30 5G / picasso）** 上红外发射失效的解决方案。
+针对 **LineageOS 移植 ROM** 上红外发射失效的解决方案。
 无需重编内核 / 设备树 / ROM 红外 HAL，纯用户态 Xposed 劫持转发。
+
+## 已验证环境
+
+| 项 | 值 |
+|---|---|
+| 设备型号 | 小米 Redmi K30 5G（代号 picasso） |
+| 处理器 | 高通骁龙 765G（SM7250 / lito SoC） |
+| 系统版本 | LineageOS 22.2-20250928-UNOFFICIAL-picasso（Android 15，API 35） |
+| 构建类型 | lineage_picasso-userdebug（eng.cnmrli test-keys） |
+| 内核 | 4.19.314-Hanabi-2.2-g6e7223ac503a-dirty（第三方编译） |
+| 失效 HAL | android.hardware.ir-service.lineage（硬编码 open /dev/lirc0） |
+| 原厂 HAL 库 | /vendor/lib64/hw/consumerir.lito.so（适配 /dev/ir_spi） |
+| 红外设备节点 | /dev/ir_spi（misc 10:60，owner system:system） |
+
+> ⚠️ **兼容性说明**：本方案**仅在上述设备/系统组合上验证过**，
+> 不保证完整支持所有设备/ROM。不同机型红外驱动接口（设备节点、ioctl 号、
+> 原厂 HAL 库名）差异很大：
+> - 其他骁龙机型：需确认 vendor 里存在适配自身 SoC 的原厂 IR HAL 库
+>   （库名后缀如 .lito/.sm8250 等）并调整 dlopen 路径
+> - 非小米/非高通机型：无 /dev/ir_spi，需重新适配发射通道
+> - 不同 ROM：LSPosed/SELinux 规则、su 行为可能不同
 
 ## 背景问题
 
@@ -110,6 +131,15 @@ adb logcat -d | grep IR-Forward
 - [x] 原厂 `consumerir.lito.so` transmit 调用成功（ret=0）
 - [x] Xposed 劫持 system_server `ConsumerIrService.transmit` 生效
 - [x] Socket 转发 + App 请求 su + ir_emit 发射全链路 `emit exit=0`
+
+## 开发方式
+
+本项目开发过程使用了 **AI 编程工具（Claude/pi 等）辅助完成**：
+- 日志分析与驱动逆向（consumerir.lito.so 反汇编、ioctl 提取）
+- C / Java 代码编写与调试
+- 文档生成
+
+人工负责：设备实测、方案决策、构建与验证。
 
 ## 风险提示
 
