@@ -1,1 +1,1 @@
-allow system_server * * *
+allow system_server untrusted_app_all unix_stream_socket connectto

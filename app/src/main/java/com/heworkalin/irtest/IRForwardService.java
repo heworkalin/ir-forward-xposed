@@ -7,6 +7,7 @@ import android.util.Log;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -22,9 +23,18 @@ public class IRForwardService extends Service {
     private static final String TAG = "IR-Forward";
     /** 抽象 socket 名（system_server hook 端连接此名字） */
     public static final String SOCKET_NAME = "ir_forward";
-    private static final String IR_EMIT = "/data/local/tmp/ir_emit";
 
     private android.net.LocalServerSocket mServer;
+
+    /** 私有目录中的驱动路径（与 MainActivity 保持一致，避免公有目录风险） */
+    private String irEmitPath() {
+        return new File(getFilesDir(), "ir_emit").getAbsolutePath();
+    }
+
+    /** 私有目录中的原厂 HAL 库路径（/data 路径在 linker permitted 内，可 dlopen） */
+    private String halLibPath() {
+        return new File(getFilesDir(), "consumerir.lito.so").getAbsolutePath();
+    }
 
     @Override
     public void onCreate() {
@@ -85,11 +95,14 @@ public class IRForwardService extends Service {
         }).start();
     }
 
-    /** 执行红外发射：确保驱动存在 -> su 执行 ir_emit */
+    /** 执行红外发射：确保驱动存在 -> su 执行 ir_emit -l <hal_lib> */
     private void emit(String line) {
         try {
+            final String binPath = irEmitPath();
+            final String libPath = halLibPath();
             ensureIrEmit();
-            Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", IR_EMIT + " " + line});
+            Process p = Runtime.getRuntime().exec(new String[]{"su", "-c",
+                    binPath + " -l " + libPath + " " + line});
             // 关闭 stdin，避免 su 等待
             OutputStream os = p.getOutputStream();
             os.write('\n');
@@ -106,31 +119,46 @@ public class IRForwardService extends Service {
         }
     }
 
-    /** 从 APK assets 释放 ir_emit 到 /data/local/tmp（通过 su cat 写入） */
+    /**
+     * 确保私有目录中的驱动与 HAL 库存在：Java 直接写入（不依赖 root 写文件），
+     * 仅 chmod 使用 su。与 MainActivity.releaseIrEmit 逻辑一致。
+     */
     private void ensureIrEmit() {
-        File f = new File(IR_EMIT);
-        if (f.exists() && f.length() > 1000) return;
+        final File ir = new File(irEmitPath());
+        final File so = new File(halLibPath());
+        if (ir.exists() && ir.length() > 1000 && so.exists() && so.length() > 1000) return;
         try {
-            InputStream is = getAssets().open("ir_emit");
-            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
-            is.close();
-            byte[] data = bos.toByteArray();
-
-            Process p = Runtime.getRuntime().exec(new String[]{"su", "-c",
-                    "cat > " + IR_EMIT + " && chmod 755 " + IR_EMIT});
-            OutputStream os = p.getOutputStream();
-            os.write(data);
-            os.flush();
-            os.close();
-            if (p.waitFor(5000, TimeUnit.MILLISECONDS)) {
-                Log.i(TAG, "ir_emit released (" + data.length + "B) exit=" + p.exitValue());
+            // 释放 ir_emit
+            if (!ir.exists() || ir.length() <= 1000) {
+                writeAsset("ir_emit", ir);
+                Log.i(TAG, "ir_emit written");
             }
+            // 释放原厂 HAL 库
+            if (!so.exists() || so.length() <= 1000) {
+                writeAsset("consumerir.lito.so", so);
+                Log.i(TAG, "consumerir.lito.so written");
+            }
+            // 仅 chmod 使用 su（root 设置 700，禁止第三方访问）
+            Process p = Runtime.getRuntime().exec(new String[]{"su", "-c",
+                    "chmod 700 " + ir.getAbsolutePath() + " " + so.getAbsolutePath()});
+            p.waitFor(5000, TimeUnit.MILLISECONDS);
+            Log.i(TAG, "chmod exit=" + p.exitValue());
         } catch (Throwable t) {
             Log.e(TAG, "release error: " + t);
         }
+    }
+
+    private void writeAsset(String name, File target) throws Exception {
+        InputStream is = getAssets().open(name);
+        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
+        is.close();
+        FileOutputStream fos = new FileOutputStream(target);
+        fos.write(bos.toByteArray());
+        fos.flush();
+        fos.close();
     }
 
     @Override

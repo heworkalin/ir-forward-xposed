@@ -107,8 +107,9 @@ public class HookInit implements IXposedHookLoadPackage {
         LocalSocket socket = null;
         try {
             socket = new LocalSocket();
-            // connect 带超时，防止极端情况下阻塞调用线程
-            socket.connect(new LocalSocketAddress(SOCKET, LocalSocketAddress.Namespace.ABSTRACT), 800);
+            // 注意：此 ROM 的 LocalSocket.connect 不支持 timeout 参数（会抛 UnsupportedOperationException），
+            // 因此使用无超时版本；抽象 socket 不存在时 connect 会立即失败，不会长期阻塞
+            socket.connect(new LocalSocketAddress(SOCKET, LocalSocketAddress.Namespace.ABSTRACT));
             OutputStream os = socket.getOutputStream();
             StringBuilder sb = new StringBuilder();
             sb.append(freq);

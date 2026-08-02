@@ -1,8 +1,12 @@
 /* ir_emit: 通过 dlopen 加载小米原厂 legacy IR HAL (consumerir.lito.so)
  * 调用其 transmit() 发射红外。用法：
- *   ir_emit <freq> <on1> <off1> <on2> <off2> ...
+ *   ir_emit [-l <hal_lib_path>] <freq> <on1> <off1> <on2> <off2> ...
  * 或
- *   ir_emit <freq>   （从 stdin 读 pattern，逗号/空格分隔）
+ *   ir_emit [-l <hal_lib_path>] <freq>   （从 stdin 读 pattern，逗号/空格分隔）
+ *
+ * 默认 HAL 库路径: /vendor/lib64/hw/consumerir.lito.so
+ * 注意: 从 App 私有目录(/data/data/...)启动时 linker namespace 不允许
+ * /vendor/lib64，需用 -l 指向同目录下释放的库（/data 路径在 permitted 内）。
  */
 #include <stdio.h>
 #include <stdint.h>
@@ -10,6 +14,8 @@
 #include <string.h>
 #include <dlfcn.h>
 #include <errno.h>
+
+#define DEFAULT_HAL_LIB "/vendor/lib64/hw/consumerir.lito.so"
 
 #define HARDWARE_MODULE_TAG 0x45534f4b
 #define HARDWARE_DEVICE_TAG 0x4456494c
@@ -49,14 +55,21 @@ typedef struct consumerir_device_t {
 } consumerir_device_t;
 
 int main(int argc, char** argv) {
-    if (argc < 2) {
-        fprintf(stderr, "usage: ir_emit <freq> <on1> <off1> ... | ir_emit <freq> (stdin)\n");
+    const char* hal_lib = DEFAULT_HAL_LIB;
+    int argi = 1;
+    // 解析 -l <path> 参数
+    if (argc > 2 && strcmp(argv[1], "-l") == 0) {
+        hal_lib = argv[2];
+        argi = 3;
+    }
+    if (argc < argi + 1) {
+        fprintf(stderr, "usage: ir_emit [-l <hal_lib>] <freq> <on1> <off1> ... | ir_emit [-l <hal_lib>] <freq> (stdin)\n");
         return 2;
     }
-    int freq = atoi(argv[1]);
+    int freq = atoi(argv[argi]);
 
-    void* h = dlopen("/vendor/lib64/hw/consumerir.lito.so", RTLD_NOW);
-    if (!h) { printf("dlopen fail: %s\n", dlerror()); return 1; }
+    void* h = dlopen(hal_lib, RTLD_NOW);
+    if (!h) { printf("dlopen(%s) fail: %s\n", hal_lib, dlerror()); return 1; }
     hw_module_t* mod = (hw_module_t*)dlsym(h, "HMI");
     if (!mod) { printf("HMI not found: %s\n", dlerror()); return 1; }
     printf("module: tag=0x%x id=%s name=%s api=%u\n",
@@ -77,10 +90,10 @@ int main(int argc, char** argv) {
 
     int32_t* pat = NULL;
     int n = 0;
-    if (argc > 2) {
-        n = argc - 2;
+    if (argc > argi + 1) {
+        n = argc - argi - 1;
         pat = malloc(n * sizeof(int32_t));
-        for (int i = 0; i < n; i++) pat[i] = atoi(argv[i + 2]);
+        for (int i = 0; i < n; i++) pat[i] = atoi(argv[argi + 1 + i]);
     } else {
         // 从 stdin 读 pattern
         int cap = 256;

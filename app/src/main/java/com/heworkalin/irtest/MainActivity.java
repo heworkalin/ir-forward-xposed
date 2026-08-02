@@ -35,6 +35,7 @@ public class MainActivity extends Activity {
 
     // 移除写死全局路径，运行时动态获取
     private String mIrEmitPath;
+    private String mHalLibPath;
 
     private TextView mStatus;
     private Handler mHandler = new Handler(Looper.getMainLooper());
@@ -43,9 +44,10 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // 初始化私有目录路径 /data/data/包名/files/ir_emit
+        // 初始化私有目录路径 /data/data/包名/files/ir_emit (+ consumerir.lito.so)
         File filesDir = getFilesDir();
         mIrEmitPath = new File(filesDir, "ir_emit").getAbsolutePath();
+        mHalLibPath = new File(filesDir, "consumerir.lito.so").getAbsolutePath();
 
         setContentView(buildUI());
 
@@ -160,35 +162,51 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * 重写释放逻辑：Java直接写入私有目录，移除cat管道
+     * 释放逻辑：Java直接写入私有目录，移除cat管道
      * 仅用su执行chmod 700，写入过程不依赖root
+     * 释放两个文件：ir_emit + consumerir.lito.so（原厂HAL库，/data路径可dlopen）
      */
     private void releaseIrEmit() {
         final String binPath = mIrEmitPath;
+        final String libPath = mHalLibPath;
         new Thread(() -> {
             File binFile = new File(binPath);
+            File libFile = new File(libPath);
             // 已存在直接跳过
-            if (binFile.exists()) {
-                mHandler.post(() -> setStatus("驱动已存在，无需重复释放"));
+            if (binFile.exists() && libFile.exists()) {
+                mHandler.post(() -> setStatus("驱动与HAL库已存在，无需重复释放"));
                 return;
             }
 
-            try (InputStream is = getAssets().open("ir_emit");
-                 FileOutputStream fos = new FileOutputStream(binFile)) {
-
-                byte[] buf = new byte[8192];
-                int len;
-                while ((len = is.read(buf)) != -1) {
-                    fos.write(buf, 0, len);
+            try {
+                if (!binFile.exists()) {
+                    try (InputStream is = getAssets().open("ir_emit");
+                         FileOutputStream fos = new FileOutputStream(binFile)) {
+                        byte[] buf = new byte[8192];
+                        int len;
+                        while ((len = is.read(buf)) != -1) {
+                            fos.write(buf, 0, len);
+                        }
+                    }
+                }
+                if (!libFile.exists()) {
+                    try (InputStream is = getAssets().open("consumerir.lito.so");
+                         FileOutputStream fos = new FileOutputStream(libFile)) {
+                        byte[] buf = new byte[8192];
+                        int len;
+                        while ((len = is.read(buf)) != -1) {
+                            fos.write(buf, 0, len);
+                        }
+                    }
                 }
 
                 // 仅su设置权限700，禁止第三方访问
-                Process chmodProc = Runtime.getRuntime().exec(new String[]{"su", "-c", "chmod 700 " + binPath});
+                Process chmodProc = Runtime.getRuntime().exec(new String[]{"su", "-c", "chmod 700 " + binPath + " " + libPath});
                 int exitCode = chmodProc.waitFor();
 
                 mHandler.post(() -> {
                     if (exitCode == 0) {
-                        setStatus("驱动已写入私有目录 ✓，权限700已设置，可执行驱动自检");
+                        setStatus("驱动与HAL库已写入私有目录 ✓，权限700已设置，可执行驱动自检");
                     } else {
                         setStatus("文件写入成功，但权限设置失败");
                     }
@@ -213,7 +231,7 @@ public class MainActivity extends Activity {
                     Thread.sleep(2500);
                 } catch (InterruptedException ignored) {}
             }
-            exec("su -c " + binPath + " 38000 9000 4500", new Callback() {
+            exec("su -c " + binPath + " -l " + mHalLibPath + " 38000 9000 4500", new Callback() {
                 @Override
                 public void onResult(String output, int exit) {
                     setStatus("自检完成（transmit ret=0 即驱动正常）：\n" + trim(output));
@@ -225,7 +243,7 @@ public class MainActivity extends Activity {
     /** 发一次 NEC 电源码（原始码完全保留，仅替换路径变量） */
     private void testEmit() {
         setStatus("正在发射 NEC 电源码…（请用摄像头观察红外灯或对准电视）");
-        String cmd = "su -c " + mIrEmitPath + " 38000 9000 4500 560 560 560 1690 560 1690 560 560 560 1690 560 1690 560 1690 560 1690 560 1690 560 1690 560 1690 560 1690 560 560 560 560 560 1690 560 1690 560 560 560 1690 560 1690 560 1690 560 1690 560 1690 560 1690 560 1690 560 560 560 1690 560 1690 560 560 560 1690 560 1690 560 1690 560 1690 560 1690 560 1690 560 1690 560 560 560 560 560 1690 560 1690 560 560 560 1690 560 1690 560 560 560 1690 560 1690 560 560 560 1690 560 1690 560 560 560 1690 560 1690 560 560";
+        String cmd = "su -c " + mIrEmitPath + " -l " + mHalLibPath + " 38000 9000 4500 560 560 560 1690 560 1690 560 560 560 1690 560 1690 560 1690 560 1690 560 1690 560 1690 560 1690 560 1690 560 560 560 560 560 1690 560 1690 560 560 560 1690 560 1690 560 1690 560 1690 560 1690 560 1690 560 1690 560 560 560 1690 560 1690 560 560 560 1690 560 1690 560 1690 560 1690 560 1690 560 1690 560 1690 560 560 560 560 560 1690 560 1690 560 560 560 1690 560 1690 560 560 560 1690 560 1690 560 560 560 1690 560 1690 560 560 560 1690 560 1690 560 560";
         exec(cmd, new Callback() {
             @Override
             public void onResult(String output, int exit) {
